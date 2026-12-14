@@ -68,6 +68,17 @@ MIN_LEN = {"LTR": 4000, "DIRS": 4000, "LINE": 2500, "RC": 3000,
            "DNA": 1100, "TIR": 1100, "PLE": 1200, "Helitron": 3000}
 SINE_MAX = 700
 
+# Core profiles that bind DNA or dimerise but do not catalyse anything. They
+# count toward `n_core` when ranking. A model whose only core hits are in this
+# list fails the strength cut: two LTR/Pao models reached tier A on
+# Integrase_H2C2 with no rve core (HANDOFF_lhf_strength_cut.md).
+ACCESSORY_CORE = (
+    r"Integrase_H2C2$", r"IN_DBD_C$", r"HTH_Tnp_Tc3_", r"HTH_Tnp_Tc5$",
+    r"HTH_Tnp_4$", r"HTH_48$", r"zf-Tnp_2$", r"Transp_Tc5_C$",
+    r"DBD_Tnp_Hermes$", r"DBD_Tnp_Mut$", r"Dimer_Tnp_hAT$", r"zf-RVT$",
+)
+MIN_CORE_BITS = 50.0    # best core hit, bit score; %identity is not used
+
 MIN_HMM_COV = 0.50      # fraction of the profile the hit must cover
 MIN_ALN_ROWS = 10       # tier-A precondition: a 5-row seed is not a consensus
 MIN_DEPTH = 5
@@ -116,7 +127,8 @@ def parse_bath_tbl(path: Path) -> pd.DataFrame:
     Reading them one column left silently produced ZERO domain hits from a
     495-hit table, which then read as "no autonomous elements in this genome".
     """
-    cols = ["seq", "profile", "hmm_len", "hmm_from", "hmm_to", "evalue"]
+    cols = ["seq", "profile", "hmm_len", "hmm_from", "hmm_to", "evalue",
+            "score", "pid"]
     rows = []
     if not Path(path).exists():
         return pd.DataFrame(columns=cols + ["hmm_cov"])
@@ -132,9 +144,14 @@ def parse_bath_tbl(path: Path) -> pd.DataFrame:
             ev = float(f[11])
         except (ValueError, IndexError):
             continue
+        try:
+            score, pid = float(f[12]), float(f[14])
+        except (ValueError, IndexError):
+            score = pid = float("nan")
         hmm_cov = (abs(ht - hf) + 1) / hmm_len if hmm_len else float("nan")
         rows.append(dict(seq=seq, profile=profile, hmm_len=hmm_len,
-                         hmm_from=hf, hmm_to=ht, evalue=ev, hmm_cov=hmm_cov))
+                         hmm_from=hf, hmm_to=ht, evalue=ev, score=score,
+                         pid=pid, hmm_cov=hmm_cov))
     return pd.DataFrame(rows)
 
 
@@ -142,7 +159,9 @@ def summarise_domains(hits: pd.DataFrame, min_cov: float = MIN_HMM_COV) -> pd.Da
     """Per sequence: which core domains it carries, at what coverage."""
     if not len(hits):
         return pd.DataFrame(columns=["seq", "n_dom", "domains", "core_kinds",
-                                     "n_core", "best_cov", "core_domains"])
+                                     "n_core", "best_cov", "core_domains",
+                                     "catalytic", "best_core_score",
+                                     "best_core_pid"])
     h = hits.copy()
     h["kind"] = h.profile.map(classify_domain)
     strong = h[h["hmm_cov"] >= min_cov]   # NOT h.cov: that is DataFrame.cov()
@@ -150,7 +169,13 @@ def summarise_domains(hits: pd.DataFrame, min_cov: float = MIN_HMM_COV) -> pd.Da
     for seq, g in h.groupby("seq"):
         sg = strong[strong.seq == seq]
         core = sg[sg.kind.notna()]
+        best = (core.loc[core.score.idxmax()]
+                if "score" in core and core.score.notna().any() else None)
         out.append(dict(
+            catalytic=bool((~core.profile.map(
+                lambda n: _matches(n, ACCESSORY_CORE))).any()),
+            best_core_score=float(best.score) if best is not None else float("nan"),
+            best_core_pid=float(best.pid) if best is not None else float("nan"),
             seq=seq, n_dom=int(g.profile.nunique()),
             domains=";".join(sorted(g.profile.unique())[:12]),
             core_kinds=";".join(sorted(core.kind.dropna().unique())),
@@ -208,3 +233,55 @@ def rank_tier_a(df: pd.DataFrame) -> pd.DataFrame:
     a = df[df.tier.str.startswith("A")].copy()
     return a.sort_values(["n_core", "best_cov", "n_full", "bp"],
                          ascending=[False, False, False, False])
+
+
+def lhf_pass(df: pd.DataFrame) -> pd.Series:
+    """True for the models that pass the LHF strength cut.
+
+    A model passes when it is tier A, has a catalytic core domain (one outside
+    ACCESSORY_CORE), its best core hit scores at least MIN_CORE_BITS, and its
+    alignment has at least MIN_ALN_ROWS rows at a median depth of MIN_DEPTH
+    or more.
+    """
+    return (df.tier.str.startswith("A")
+            & df.catalytic.eq(True)
+            & (df.best_core_score.fillna(0) >= MIN_CORE_BITS)
+            & (df.aln_rows >= MIN_ALN_ROWS) & (df.median_depth >= MIN_DEPTH))
+
+
+def lhf_queue(df: pd.DataFrame, mode: str = "gap_aware") -> pd.DataFrame:
+    """Curator queue: LHF-grade models of one pooling mode, ranked.
+
+    Rank is by distinct core domains, then full-length loci; bit score and
+    length break ties. The queue holds one pooling mode. Stage 2 builds every
+    cluster once per mode, so both modes together would list each cluster
+    twice.
+    """
+    q = df[df.lhf_pass & (df["mode"] == mode)].sort_values(
+        ["n_core", "n_full", "best_core_score", "bp"],
+        ascending=[False, False, False, False]).reset_index(drop=True)
+    q["queue_rank"] = range(1, len(q) + 1)
+    return q
+
+
+def queue_head(q: pd.DataFrame, top: int, max_order_frac: float = 0.6) -> pd.DataFrame:
+    """First `top` rows of the queue, with no order above `max_order_frac`.
+
+    Ranked without a cap, the first 20 models of the August run are all LTR
+    elements (32 of its 41 LHF-grade models are LTR). The head therefore takes
+    at most `top * max_order_frac` rows of any one order and fills the rest by
+    rank from the other orders. No August note states this rule. It is
+    inferred from the August top 20, which holds 12 LTR and then the first 8
+    models of other orders; a cap of 0.6 returns that list exactly. Capped
+    rows come first in rank order, then any rows added to fill the head.
+    `rank_uncapped` keeps the full-queue rank and `queue_rank` runs 1..top.
+    """
+    cap = int(round(top * max_order_frac))
+    keep = q.groupby("order").cumcount() < cap
+    capped, rest = q[keep], q[~keep]
+    head = pd.concat([capped.head(top), rest.head(max(0, top - len(capped)))])
+    capped_first = head.assign(_over=~head.index.isin(capped.index))
+    head = capped_first.sort_values(["_over", "queue_rank"]).drop(columns="_over")
+    head = head.rename(columns={"queue_rank": "rank_uncapped"}).reset_index(drop=True)
+    head["queue_rank"] = range(1, len(head) + 1)
+    return head
