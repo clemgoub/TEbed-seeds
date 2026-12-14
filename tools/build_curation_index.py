@@ -71,6 +71,17 @@ def main(argv=None):
         q = q.merge(pd.read_csv(dfam_file, sep="\t"), on="sid", how="left")
     else:
         q["dfam_family"] = "not run"
+    struct_file = work / "lhf" / "structure.tsv"
+    has_struct = struct_file.exists()
+    if has_struct:
+        keep = ["sid", "tsd_n_tested", "tsd_n_pass", "tsd_frac_pass",
+                "tsd_frac_swapped", "tsd_modal_len", "tsd_frac_modal",
+                "tsd_similarity", "tsd_example", "ta_flank_frac", "ltr_len_5p",
+                "ltr_len_3p", "ltr_identity", "tir_len", "tir_identity",
+                "tail_n_3p", "tail_a_3p_frac", "tail_t_5p_frac", "cons_tail_len",
+                "sine_pattern", "reach_5p_frac", "reach_3p_frac", "trunc_5p_frac",
+                "simple_flank_frac"]
+        q = q.merge(pd.read_csv(struct_file, sep="\t")[keep], on="sid", how="left")
     runs_file = work / "teaid" / "teaid_runs.tsv"
     runs = (pd.read_csv(runs_file, sep="\t", dtype=str).fillna("")
             if runs_file.exists() else pd.DataFrame(
@@ -97,6 +108,32 @@ def main(argv=None):
                     f'{r.dfam_identity:.1f}% id · best hit covers '
                     f'{100 * r.dfam_cov_best_hit:.0f}% · family covers '
                     f'{100 * r.dfam_cov_family:.0f}%</span>')
+        struct = '<span class="none">not run</span>'
+        if has_struct:
+            bits = []
+            if r.ltr_len_5p > 0:
+                bits.append(f"LTR {int(r.ltr_len_5p)}/{int(r.ltr_len_3p)} bp, "
+                            f"{r.ltr_identity:.0f}% id")
+            if r.tir_len > 0:
+                bits.append(f"TIR {int(r.tir_len)} bp, {r.tir_identity:.0f}% id")
+            if not bits:
+                bits.append("no terminal repeat found")
+            if r.tsd_n_tested > 0:
+                tsd = (f"TSD: {int(r.tsd_n_pass)} of {int(r.tsd_n_tested)} copies pass "
+                       f"(swapped control {100 * r.tsd_frac_swapped:.0f}%)"
+                       if pd.notna(r.tsd_frac_swapped) else
+                       f"TSD: {int(r.tsd_n_pass)} of {int(r.tsd_n_tested)} copies pass")
+                if r.tsd_n_pass > 0:
+                    tsd += (f"; modal {int(r.tsd_modal_len)} bp in "
+                            f"{100 * r.tsd_frac_modal:.0f}% of them")
+                bits.append(tsd)
+            else:
+                bits.append("TSD: no copy with both ends usable")
+            if r.tail_n_3p > 0:
+                bits.append(f"A tail at 3′ in {100 * r.tail_a_3p_frac:.0f}% of "
+                            f"{int(r.tail_n_3p)} copies; 5′-truncated "
+                            f"{100 * r.trunc_5p_frac:.0f}%")
+            struct = "<br>".join(f'<span class="small">{esc(b)}</span>' for b in bits)
         body.append(
             f"<tr><td class='num'>{r.queue_rank}</td><td class='num'>{r.cluster}</td>"
             f"<td>{esc(r.tp)}<br><span class='small'>{esc(r.model)}</span></td>"
@@ -104,6 +141,7 @@ def main(argv=None):
             f"<td class='num'>{r.n_full}</td>"
             f"<td>{r.n_core}<br><span class='small'>{esc(r.core_domains).replace(';', ' ')}"
             f"</span></td><td>{esc(r.tools).replace(',', ' ')}</td><td>{dfam}</td>"
+            f"<td>{struct}</td>"
             f"<td>{seed_cell}</td><td class='members'>{''.join(mem_cells)}</td></tr>")
 
     title = args.title or f"LHF curation queue: {work.name}"
@@ -120,7 +158,7 @@ against {esc(lib)}; it is shown for information and filters nothing. Record verd
 <div class="scroll"><table><thead><tr>
 <th>Rank</th><th>Cluster</th><th>Class proposal</th><th>Consensus bp</th>
 <th>Alignment rows</th><th>Full-length loci</th><th>Core domains</th><th>Tools</th>
-<th>Best known-TE hit</th><th>Seed</th><th>Member consensi</th>
+<th>Best known-TE hit</th><th>Structure (computed, uncalibrated)</th><th>Seed</th><th>Member consensi</th>
 </tr></thead><tbody>
 {chr(10).join(body)}
 </tbody></table></div></div></body></html>

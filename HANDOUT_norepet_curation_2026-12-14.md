@@ -188,3 +188,32 @@ More requests for TE-Aid (B5), from building the dashboard:
 7. A way to run a batch over many Stockholm files (one seed per file) in one call.
 
 Third batch started: the remaining 518 candidates (`batch_remaining.tsv`: TIR 197, LINE 147, LTR 139, Helitron 16, PLE 8, SINE 5, DIRS 4, TE 2), logs `logs/stage{1,2}_remaining.log`. When it ends: rerun `tools/lhf_queue.py`, `tools/dfam_hits.py`, `tools/run_teaid_queue.py` for any packet new in the head, and `tools/build_curation_index.py`.
+
+## Update: B3 implemented for tasks 1, 2, 3, 4, 7 (Clément accepted the selections, 14 Dec) [D, V]
+
+Clément accepted the seven selections of `docs/REUSE_DECISIONS.md` and asked for a credit table in `README.md` for everything not his own. Done: `README.md` ("Credits"), `docs/CREDITS.md` (file read, commit, copied or reimplemented, changes), and a source line in each docstring of `lhfseeds/structure.py`. Citations were checked against each tool's README or LICENSE.
+
+Code: `lhfseeds/structure.py`, `tools/structure_evidence.py`, 13 tests (66 pass in all). No GPL code copied. One pattern (AnnoSINE's A box / B box regular expression, MIT) is copied; GraffiTE's TSD and tail rules (MIT) are rewritten in Python.
+
+Run on the 211 gap_aware models of the 210 built clusters (4 min 26 s, none failed): `lhf/structure.tsv`, `lhf/nonautonomous_queue.tsv`. The curation index has a new column, "Structure (computed, uncalibrated)".
+
+Numbers [V, from those two files]:
+
+- Models with at least 5 copies usable for a TSD search: 153 of 211; with none: 35. A copy is usable when its annotating tool placed both ends of its own consensus within 20 bp and that consensus is within 10% of the rebuilt length (this drops RepeatModeler's internal-region LTR entries).
+- Tier A models with at least 5 such copies: 20 of 42. Median share of copies passing the TSD rule 0.84; median in the swapped-flank control 0.00.
+- Terminal repeats: LTR found on 35 models (33 of order LTR, 1 TIR, 1 Unknown), TIR on 51 (TIR 18, Unknown 18, RC 7, LINE 4, LTR 3, SINE 1). tRNA-SINE pattern on 15.
+- Non-autonomous queue (tiers E and F, 152 models): structure fits MITE 47, SINE 5, TRIM 2, none 98. Score 4: 7 models; 3: 58; 2: 87. TSD support: 18.
+- Examples from the head of that queue: `c00862` (DNA/hAT, 512 bp, 3,115 full-length loci) TIR 12 bp, modal TSD 8 bp, 82% of 60 copies pass against 12% swapped; `c00467` (Unknown, 328 bp) modal TSD 8 bp, 80% against 12%.
+
+Deviations from the accepted selections, and limits [V unless marked]:
+
+- **Task 5, depth step: not implemented.** The stage 2 alignment is trimmed to the element, so depth has no step at the ends to find. `end_support` reports instead the share of copies that reach each consensus end and the 5' truncation. The depth step belongs with task 6 (flanked alignment).
+- **Task 6: not started.** It changes stage 2 and adds compute.
+- **Task 7, tandem fraction of the consensus: not implemented.** Neither ULTRA nor TRF is installed on this Mac. The simple-flank test is in.
+- TIR tolerance (20 bp at each end, blastn-short in place of a wavefront alignment) and the three TSD-support thresholds (3 copies, margin 0.25 over the control, half at the modal length) are mine and uncalibrated [I].
+- Short TIR calls (12 to 18 bp) appear on models classed LINE/RTE and RC; whether they are real is for the curator.
+- Tail orientation: copies are oriented by the tool that annotated them. If tools disagree on strand, a family's tail is split between "A at 3'" and "T at 5'".
+- TcMar cluster 900: TIR 41 bp at 100%, TA on both sides in 3.5% of 57 copies; the 4 to 20 bp search is not the right test for a 2 bp TSD, and the annotated boundaries may include the TA [I].
+- Models with no usable copy for TSD include queue ranks 6 and 16.
+
+Third batch (518 candidates) still running at the time of writing.
