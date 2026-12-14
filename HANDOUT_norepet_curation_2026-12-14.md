@@ -172,3 +172,19 @@ Consequence: `n_core`, and so the queue rank, is not stable across batch sizes. 
 Clément chose `-Z`. `lhfseeds/domains.py` now passes `-Z 1.037627` (`SEARCH_SPACE_MB`) to `bathsearch`. BATH's default search size is the size of the FASTA in Mb: on the August file (464 models, 1,037,627 bp) `-Z 1.037627` returns the same 495 hits with identical E-values, and `-Z` at twice that doubles them. So the August scan was on 1.04 Mb, not the 0.50 Mb written above and in the `domains.py` module docstring (that figure is the 235 gap_aware consensi alone).
 
 With the fixed size: the August top 20 and the 86 tier A rows (`n_core`, `lhf_pass`) are unchanged; in the no-REPET run no model changes `n_core`, tier or `lhf_pass` against the 210-cluster tables (BATH hits 473 -> 470), so the numbers of the update section stand. 53 tests pass. `rm2_baseline/with_repet` was rerun with the fixed size: same counts as in the B4 table.
+
+## Update: A3, A4, A5 done (hold lifted by Clément, 14 Dec) [V]
+
+TE-Aid `v2` at 49bb311 (merge of PR #34), level with origin. Flags that changed since August: the family is `-n/--family` (`-f` is now the full-length fraction); `--repeatpeps` is optional (TE-Aid fetches RepeatPeps itself). On its first run TE-Aid installed its own RMBlast 2.17.1 (186 MB), RepeatPeps from Dfam 4.0 (61 MB download) and BATH 2.0.0-rc9 under `~/.teaid/`; that run took 7 min 36 s, later ones seconds.
+
+- **A3** `tools/run_teaid_queue.py`: 20 seed sheets (`--stk ... --pipeline --seed-qc`, 65 s) in `teaid/seeds/`, and 93 of 95 member sheets in `teaid/members/<tool>/` (one batch per tool, BED16 + library). Not drawn: `pantera:Unknown_466-fGobNig` (cluster 1065) and `pantera:TcMar-Tc1_12-fGobNig` (cluster 900), absent from `libs/GCA_951799975.1.fGobNig-pantera-pass.fa`. `teaid/teaid_runs.tsv` lists every sheet. Pantera members were not drawn in August; the library mapping for pantera is my choice [I].
+- **A4** `tools/dfam_hits.py` (run with TE-Aid's interpreter; calls `teaid.knowntes.search`): `lhf/dfam_hits.tsv` for the 39 queue consensi against Dfam 4.0 curated families (30,646 families), 1 min 43 s. All 39 have a hit. Columns: best family (highest score), class, identity (100 − % substitutions), fraction of the consensus in the best alignment, fraction covered by all alignments to that family. Warning: the highest-scoring hit can be short. `c00944_gap_aware_single` (TP `LTR`, 13,213 bp) has best hit `iRic2.6.1361L` (LINE/L2) covering 1.3% of the consensus.
+- **A5** `tools/build_curation_index.py`: `runs/norepet/GCA_951799975.1/curation_index.html` (20 rows, 113 links, all resolve), `curation_queue.tsv` (queue + Dfam columns + tools), `curation_decisions.tsv` (empty `verdict`, `curator_class`, `accepted_source`, `minutes`, `rejection_reason`, `notes`; never overwritten by a rebuild).
+
+More requests for TE-Aid (B5), from building the dashboard:
+
+5. `--stk` single runs write no `results.tsv`; only batch mode does. A manifest for single runs would remove the need to parse the Stockholm ID to find the sheet.
+6. The sheet's file name comes from the seed's `#=GF ID`; an option to set the output stem would help a caller.
+7. A way to run a batch over many Stockholm files (one seed per file) in one call.
+
+Third batch started: the remaining 518 candidates (`batch_remaining.tsv`: TIR 197, LINE 147, LTR 139, Helitron 16, PLE 8, SINE 5, DIRS 4, TE 2), logs `logs/stage{1,2}_remaining.log`. When it ends: rerun `tools/lhf_queue.py`, `tools/dfam_hits.py`, `tools/run_teaid_queue.py` for any packet new in the head, and `tools/build_curation_index.py`.
