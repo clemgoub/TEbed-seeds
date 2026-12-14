@@ -79,6 +79,14 @@ ACCESSORY_CORE = (
 )
 MIN_CORE_BITS = 50.0    # best core hit, bit score; %identity is not used
 
+# Search-space size, in Mb, that BATH uses to turn a bit score into an E-value.
+# By default BATH takes the size of the FASTA it is given, so the same hit got
+# a different E-value, and a model a different `n_core`, depending on how many
+# other consensi were scanned in the same run. The value is the size of the
+# August 2026 scan (464 models, 1,037,627 bp). Fixed at that size, all 495
+# August hits keep the E-values they had.
+SEARCH_SPACE_MB = 1.037627
+
 MIN_HMM_COV = 0.50      # fraction of the profile the hit must cover
 MIN_ALN_ROWS = 10       # tier-A precondition: a 5-row seed is not a consensus
 MIN_DEPTH = 5
@@ -98,7 +106,8 @@ def classify_domain(name: str) -> str | None:
 
 # ------------------------------------------------------------------ scanning
 def run_bath(fasta: Path, out_tbl: Path, bath_bin: Path, profiles: Path,
-             cpu: int = 8, evalue: float = 1e-5) -> dict:
+             cpu: int = 8, evalue: float = 1e-5,
+             search_space_mb: float = SEARCH_SPACE_MB) -> dict:
     """BATH: translated search of protein profiles against DNA sequences.
 
     BATH is frameshift-aware, which matters here -- the consensi are rebuilt
@@ -107,6 +116,7 @@ def run_bath(fasta: Path, out_tbl: Path, bath_bin: Path, profiles: Path,
     """
     out_tbl.parent.mkdir(parents=True, exist_ok=True)
     cmd = [str(bath_bin), "--cpu", str(cpu), "-E", str(evalue),
+           "-Z", str(search_space_mb),
            "--tblout", str(out_tbl), str(profiles), str(fasta)]
     p = subprocess.run(cmd, capture_output=True, text=True)
     return dict(cmd=" ".join(cmd), returncode=p.returncode,

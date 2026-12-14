@@ -74,3 +74,19 @@ def test_queue_takes_one_mode_and_caps_an_order_in_the_head():
     assert head.rank_uncapped.tolist() == [1, 2, 3, 9, 10]
     # with fewer other-order rows than free slots, the capped order refills
     assert len(dom.queue_head(q, top=8, max_order_frac=0.5)) == 8
+
+
+def test_bath_is_called_with_a_fixed_search_space(monkeypatch, tmp_path):
+    seen = {}
+
+    class Done:
+        returncode, stderr = 0, ""
+
+    def fake_run(cmd, **kwargs):
+        seen["cmd"] = cmd
+        return Done()
+
+    monkeypatch.setattr(dom.subprocess, "run", fake_run)
+    dom.run_bath(tmp_path / "x.fa", tmp_path / "x.tbl", "bathsearch", "p.bhmm")
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("-Z") + 1] == str(dom.SEARCH_SPACE_MB)

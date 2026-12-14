@@ -166,3 +166,9 @@ Two models that were already in the queue changed rank without being rebuilt (`p
 Cause: `lhfseeds/domains.py` calls `bathsearch -E 1e-5`, and BATH computes E-values from the size of the sequence file it searches. `all_consensi.fa` grew from 0.57 Mb (96 models) to 0.91 Mb (422 models). The `rve_3` hits of these elements score 24.6 to 32.6 bits with E-values between 2e-8 and 6e-6 in the larger file (`lhf/domains.tbl`), so the weakest crossed the 1e-5 line.
 
 Consequence: `n_core`, and so the queue rank, is not stable across batch sizes. The August numbers were computed on 0.50 Mb. `bathsearch` has `-Z <x>` (database size in Mb for E-value calculation) and `-T <x>` (bit-score threshold); either would remove the dependence. Not changed: it alters the gate, and Clément decides.
+
+### Resolved the same evening [D, V]
+
+Clément chose `-Z`. `lhfseeds/domains.py` now passes `-Z 1.037627` (`SEARCH_SPACE_MB`) to `bathsearch`. BATH's default search size is the size of the FASTA in Mb: on the August file (464 models, 1,037,627 bp) `-Z 1.037627` returns the same 495 hits with identical E-values, and `-Z` at twice that doubles them. So the August scan was on 1.04 Mb, not the 0.50 Mb written above and in the `domains.py` module docstring (that figure is the 235 gap_aware consensi alone).
+
+With the fixed size: the August top 20 and the 86 tier A rows (`n_core`, `lhf_pass`) are unchanged; in the no-REPET run no model changes `n_core`, tier or `lhf_pass` against the 210-cluster tables (BATH hits 473 -> 470), so the numbers of the update section stand. 53 tests pass. `rm2_baseline/with_repet` was rerun with the fixed size: same counts as in the B4 table.
