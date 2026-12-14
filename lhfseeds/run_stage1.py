@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from . import stage1
+from .config import drop_excluded
 
 
 def main(argv=None):
@@ -98,7 +99,8 @@ def main(argv=None):
     sz = pd.read_csv(repo / "data" / f"{cfg['assembly']}.chrom.sizes", sep="\t",
                      names=["chrom", "size"])
     chrom_sizes = dict(zip(sz.chrom, sz["size"]))
-    CLUSTER_TOOLS = ["rm2", "edta", "pantera", "fastltr", "repet"]
+    CLUSTER_TOOLS = drop_excluded(
+        ["rm2", "edta", "pantera", "fastltr", "repet"], cfg)
 
     comp_rows = []
     for _, crow in sel.iterrows():
