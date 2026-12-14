@@ -1,0 +1,149 @@
+# Handout: goby LHF without REPET, curation queue, and reuse survey
+
+14 December 2026, interim. Answers `BRIEF_norepet_curation_and_reuse_2026-12-11.md`. Written by Claude Code on Clément's Mac for the "VGP integrated repeat track" project session. No deslop pass on this file (agent handout).
+
+Tags: [V] verified today, source named. [D] decided by Clément in chat on 14 Dec. [I] my inference.
+
+## State
+
+- Repository `~/Documents/TEbed-seeds`, branch `norepet-curation` off `stage2-seeds` (bb2fb14). Local commits, nothing pushed:
+  - `bcfb3eb` Add exclude_tools config key; rerun stage 0 without REPET
+  - `026f425` Move the LHF strength cut and the queue rank into the pipeline
+  - `609c5a8` Add the RM2-only baseline and the old-vs-new top-20 table
+  - docs commit for `docs/REUSE_MAP.md` and `docs/reuse_survey/` (see `git log`)
+- 52 tests pass (`PYTHONPATH=. .venv/bin/python -m pytest tests/ -q`) [V].
+- Left alone, as the brief asked: modified `HANDOFF_lhf_size_domain_filter.md`; untracked `HANDOFF_lhf_strength_cut.md`, `lhf_filter_columns.md`, `lhf_gate_funnel.tsv`, `lhf_queue20.tsv`, `lhf_tierA_scored.tsv`, `run_teaid_lhf.sh`, and the brief itself.
+- `runs/GCA_951799975.1/` not touched. VGP_TEbed read only. TE-Aid not touched and not run.
+- Tool sources cloned to `~/Documents/vgp-tool-sources/` (3.2 GB+; disk has 16 GB free).
+
+## Decisions taken in chat [D]
+
+1. TE-Aid: use whatever is the latest merge into `v2`. **Hold all TE-Aid runs until Clément says go** (he is merging PRs; `v2` was at f94e30f, PR #33, at 14 Dec afternoon).
+2. fastLTR stays in. HiRepEat is the new name of fastLTR; where no HiRepEat annotation exists, the fastLTR one is used. `exclude_tools: [repet]` only.
+3. Dashboard is built in TEbed-seeds on TE-Aid's sheets; TE-Aid itself is not edited. Missing features go in as requests.
+4. The 60% per-order cap applies to the 20-packet curation head only. In production every LHF-grade model shows (`lhf_queue.tsv`, uncapped).
+5. `github.com/qjiangzhao/EditBrowser` added to the Part B survey.
+
+## A1: reproduction [V]
+
+`config/pipeline.norepet.yaml` (= `pipeline.yaml` + `exclude_tools: [repet]`, `work_dir: runs/norepet`), repository `.venv` (Python 3.13.7, pandas 2.3.3):
+
+| | Cloud session | This run |
+|---|---|---|
+| Footprints | 6,850 | 6,850 |
+| Edges | 3,819 | 3,819 |
+| Strict clusters | 1,071 | 1,071 |
+| Candidates | 728 | 728 |
+
+Source: `runs/norepet/GCA_951799975.1/stage0_summary.json`. `candidates_strict.tsv` is identical to the cloud session's (pandas `equals`), and `tool_eligibility.tsv` matches. Clusterable tools: rm2, edta, pantera, fastltr.
+
+## A2: stages 1-2, tier table, queue
+
+Batch: the 47 candidate clusters that descend from the 45 old clusters with a tier A model (`batch_tierA_descendants.tsv`; 48 descendants, 47 candidates). Stage 1: 1 min 35 s. Stage 2 (both merge modes, MAFFT and Refiner): 1 h 40 min, 0 lint errors (`logs/stage2_tierA.log`).
+
+The August strength cut and queue were scratch code. They are now in `lhfseeds/domains.py` (`ACCESSORY_CORE`, `MIN_CORE_BITS`, `lhf_pass`, `lhf_queue`, `queue_head`) and `tools/lhf_queue.py`. Check: run on the old folder, the code returns the same 20 sids in the same order as `lhf_queue20.tsv` and the same `lhf_pass`, `catalytic`, score and PID for the 86 rows of `lhf_tierA_scored.tsv` [V]. The 60% cap is inferred from the August top 20 (12 LTR, then the first 8 of other orders); no note states it [I], accepted by Clément [D].
+
+Outputs in `runs/norepet/GCA_951799975.1/lhf/`:
+
+- `lhf_tiers.tsv`: 96 models from 47 clusters. Tier A 79, B 6, F 11.
+- `lhf_queue.tsv`: 37 LHF-grade gap_aware models (LTR 32, LINE 2, TIR 2, RC 1). August run: 41 (LTR 32, LINE 4, TIR 2, DIRS 2, RC 1).
+- `lhf_queue20.tsv`: the capped head, LTR 15, LINE 2, TIR 2, RC 1. Only 5 non-LTR models are LHF-grade, so LTR refills to 15.
+- `top20_old_vs_new.tsv`: each old top-20 packet beside its new counterpart.
+
+Old top 20 against the new run (from `top20_old_vs_new.tsv`) [V]:
+
+| Old rank | Old cluster | Class | Old bp / rows | New cluster | New bp / rows | New tier | New rank (top 20) |
+|---|---|---|---|---|---|---|---|
+| 1 | 1183 | LTR/Gypsy | 7372 / 78 | 1065 | 7369 / 72 | A | 1 |
+| 2 | 1090 | LTR/Gypsy | 8196 / 34 | 994 | 1163 / 135 | F | none |
+| 3 | 1201 | LTR/Gypsy | 7056 / 11 | 1070 | 7069 / 87 | A | 10 |
+| 4 | 1067 | LTR/Gypsy | 7042 / 11 | 958 | 7045 / 115 | A | 2 |
+| 5 | 1128 | LTR | 13260 / 335 | 944 | 13213 / 110 | A | 6 |
+| 6 | 1092 | LTR/Gypsy | 8181 / 144 | 995 | 8180 / 131 | A | 8 |
+| 7 | 1149 | LTR/Gypsy | 6859 / 12 | 1043 | 6839 / 92 | A | 12 |
+| 8 | 1094 | LTR/Gypsy | 7221 / 92 | 1002 | 7181 / 93 | A | 7 |
+| 9 | 1203 | LTR/Gypsy | 6010 / 71 | 1069 | 5799 / 103 | A | 9 |
+| 10 | 1173 | LTR/Gypsy | 8036 / 115 | 1057 | 8536 / 109 | A | 3 |
+| 11 | 1168 | LTR/Gypsy | 7049 / 66 | 1053 | 7044 / 71 | A | 4 |
+| 12 | 1089 | LTR/Gypsy | 9324 / 124 | 993 | 9277 / 111 | A | none (uncapped 17) |
+| 13 | 1114 | LINE/I-Jockey | 3467 / 110 | 923 | 559 / 63 | F | none |
+| 14 | 1021 | LINE/I-Jockey | 5105 / 120 | 659 | 5104 / 130 | A | 13 |
+| 15 | 1008 | DNA/TcMar | 1592 / 114 | 900 | 1587 / 107 | A | 14 |
+| 16 | 669 | LTR/DIRS | 6095 / 216 | dissolved | | | none |
+| 17 | 1029 | LINE/L1 | 5691 / 113 | 924 | 5670 / 107 | A | 15 |
+| 18 | 479 | RC | 15494 / 177 | 677 | 14897 / 166 | A | 16 |
+| 19 | 1182 | LINE/R2 | 3638 / 116 | 629 and 917 | 1895 / 107 and 1570 / 77 | B and B | none |
+| 20 | 787 | DNA/PiggyBac | 4138 / 95 | 499 | 4142 / 92 | A | 17 |
+
+New in the head, not in the old top 20: clusters 1063 (rank 5), 1054 (11), 1039 (18), 1032 (19), 1036 (20).
+
+Warnings, from `packet.json` of the clusters named [V]:
+
+- Cluster 994 (old 1090): the August packet had two length modes, 1,162 bp (pantera, rm2) and 7,986 bp (fastltr, repet). Without REPET the long mode has one tool, fails `min_tools_per_mode: 2`, and only the 1,163 bp model is built.
+- Cluster 923 (old 1114): the new cluster has members `edta:TE_00003145`, `pantera:L2_3-fGobNig`, `rm2:rnd-1_family-308`; `rm2:rnd-5_family-5963` (3,490 bp) is no longer a member. The two length modes (561 bp rm2; 3,464 bp pantera) each have one tool, neither is credible, and the model is built at 561 bp. 162 loci are over the modal length.
+- Clusters 629 and 917 (old 1182) are built at 1,895 and 1,570 bp and fall in tier B (core domain, short for class).
+- Whether `min_tools_per_mode` should stay at 2 once a tool is removed is a question for Clément; I did not change it.
+
+Second batch, running in the background at the time of writing: the other candidates that descend from the 217 clusters built in August (`batch_oldbuilt_descendants.tsv`, 210 candidates, 163 not yet built). Logs `logs/stage1_oldbuilt.log`, `logs/stage2_oldbuilt.log`. When it ends, rerun `tools/lhf_queue.py --work-dir runs/norepet/GCA_951799975.1 --out runs/norepet/GCA_951799975.1/lhf` and `tools/compare_top20.py`; the queue may change. The remaining 518 candidates are not started.
+
+## A3, A4, A5: on hold [D]
+
+Not started; all three need TE-Aid. Notes for when the hold lifts:
+
+- TE-Aid is an editable install of the `~/Documents/TE-Aid` checkout in `.venv-teaid`. RMBlast 2.17.1, the Dfam curated families and the protein cache are already under `~/.teaid/` [V]. Do not set `TEAID_CACHE` to `dev-data/protein-cache` as `run_teaid_lhf.sh` did, or the known-TE library is not found there [I].
+- BATH: `~/Documents/BATH/opt/bin` on PATH. `./TE-Aid` (v1 wrapper) fails with "bad interpreter: /bin/env"; use `.venv-teaid/bin/teaid`.
+- Check flags with `teaid -h` first. On 14 Dec they included `--stk`, `--pipeline`, `--seed-qc`, `--repeatpeps`, `--known-tes`, `--no-known-tes`, `--families`, `--all`, `-j`, `--no-index`.
+- A4: TE-Aid draws known-TE hits and writes them to no table (`results.tsv` has no such column) [V at ec83bc3]. Plan: call `teaid.knowntes.search` on each consensus from a small script and take the best hit (family, 100 − divergence, covered fraction of the consensus).
+- A5: one static index in `runs/norepet/`, `curation_decisions.tsv` with empty `verdict`, `curator_class`, `accepted_source`, `minutes`, `rejection_reason`, `notes`.
+
+## B1 and B2: survey and reuse map
+
+- `docs/REUSE_MAP.md`: one section per task, candidates, what we do today, four routes, a proposal, license consequence. Ends with five decisions for Clément. **Stopped here as the brief requires.**
+- `docs/reuse_survey/`: raw notes with file and line, one file per tool group. Written by four survey subagents; I rechecked eight claims (marked in the map).
+- Corrections to the brief [V unless noted]:
+  - `oushujun/EDTA` has branches `master` and `EDTA2`. `EDTA2` (last commit 2024-11-25) is an ancestor of `master`; there is no development branch ahead of `master`.
+  - `KGerhardt/EDTA`: `master` is 138 commits behind upstream; branch `blastn-rs` adds one commit (use his Rust BLAST), no algorithm change.
+  - KGerhardt repositories that bear on the tasks: `TSD-searcher` (no license file), `tirvish_rs`, `grfmite-rs`, `TIR-Learner` fork, `TEsorter2` (all GPL-3.0), `AnnoSINE_v2` fork (MIT). `blastn-rs` is MIT.
+  - RepeatViewer: no license at HEAD d2f9a88; a GPLv3 LICENSE was added and deleted twice in its history (survey agent, from `git log`; I confirmed only that HEAD has none).
+  - EditBrowser: GPL-3.0-or-later; does none of the seven tasks on a TE consensus.
+  - MCHelper has no TSD code; its TRIM/LARD/MITE/SINE rules are in `decision_tree_rules`. I did not read the paper's methods.
+  - EDTA has no LINE or poly-A code of its own.
+
+## B4: RM2-only baseline [V]
+
+`tools/rm2_baseline.py`; BATH on the RM2 library consensi (`libs/GCA_951799975.1-families.fa`) that are members of tier A clusters. The alignment-support test is not applied to RM2 rows.
+
+| | Old tier A clusters (with REPET) | New tier A clusters (no REPET) |
+|---|---|---|
+| Clusters | 45 | 40 |
+| RM2 consensi scored | 79 | 65 |
+| RM2 consensi in tier A (size + domain) | 42 | 37 |
+| ... also past the strength cut | 41 | 36 |
+| Clusters with at least one RM2 member in tier A | 38 | 35 |
+| Clusters with none | 7 (897, 936, 1067, 1090, 1094, 1173, 1182) | 5 (958, 959, 997, 1002, 1057) |
+| Longest tier A RM2 consensus / LHF seed length, median | 0.883 | 0.884 |
+| ... min, max | 0.552, 1.108 | 0.552, 1.109 |
+| RM2 within ±2% of the LHF seed | 8 | 6 |
+| RM2 shorter by more than 2% | 28 | 27 |
+| RM2 longer by more than 2% | 1 | 1 |
+
+Tables: `runs/norepet/GCA_951799975.1/rm2_baseline/{with_repet,norepet}/rm2_baseline.tsv`.
+
+Caveat on the length ratio: most of the shorter RM2 entries are named `ltr-1_family-N`. RepeatModeler's LTR module writes the internal region and the LTR as separate entries (headers carry `Type=INT` or `Type=LTR`) [V, library headers], while the LHF seed is the whole element. The table does not separate that effect from a truncated consensus; the `Type` field is not yet a column.
+
+## B5: requests for TE-Aid (so far)
+
+1. Write the known-TE hits to a table (`results.tsv` columns or a per-family TSV): family, class, consensus interval, divergence, score.
+2. Write the terminal-repeat candidates (LTR-like, TIR-like, with coordinates) to the same table; today they are on the sheet only.
+3. TSD detection from flanks is listed as not done in TE-Aid's README; `docs/REUSE_MAP.md` task 2 has candidates.
+4. From the RepeatViewer survey, interface features a static sheet lacks: boundary guide lines per method, row and column deletion with undo, re-running clean / consensus / coverage from the viewer. Listed as facts, not as requests Clément has made.
+
+More requests will come from building the dashboard (A5).
+
+## Not done, and why
+
+- A3, A4, A5: on hold by Clément's instruction.
+- B3: waits for Clément's choices on `docs/REUSE_MAP.md`.
+- Remaining 518 candidates: not started; the second batch is still running.
+- `docs/CREDITS.md`: not written; it goes with B3.
+- No push, pull request or merge.
