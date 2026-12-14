@@ -2,6 +2,8 @@
 
 Written 14 December 2026 for Clément's decision (brief of 11 December, part B2). Nothing here is implemented yet.
 
+**Later addition, same day:** `docs/REUSE_DECISIONS.md` holds the decision tables (current implementation, selected algorithm, pros and cons per option) and adds GraffiTE v1.1. For tasks 2, 3 and 7 it replaces the proposals below.
+
 ## How to read this
 
 Each section covers one task. It lists the candidate code found in the survey, what LHF and TE-Aid v2 do today, and four routes: (1) use their code, (2) reimplement the algorithm, (3) keep ours, (4) develop a new method. "My proposal" is a suggestion for you to accept or change.
