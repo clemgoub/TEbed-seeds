@@ -147,3 +147,22 @@ More requests will come from building the dashboard (A5).
 - Remaining 518 candidates: not started; the second batch is still running.
 - `docs/CREDITS.md`: not written; it goes with B3.
 - No push, pull request or merge.
+
+## Update, 14 Dec evening: second batch finished
+
+The second batch ended (stage 1: 4 min 24 s; stage 2: 1 h 14 min; 1 packet of 324 with a lint error, 0 tracebacks; `logs/stage2_oldbuilt.log`). All 210 candidate clusters that descend from the August batch are now built. The tables in `runs/norepet/GCA_951799975.1/lhf/` and `rm2_baseline/norepet/` were rebuilt on the 210 clusters and **replace the numbers in the A2 and B4 sections above** [V]:
+
+- `lhf_tiers.tsv`: 422 models from 210 clusters. All modes: A 83, B 8, C 12, D 14, E 4, F 301. gap_aware only: A 42, B 4, C 6, D 7, E 2, F 150.
+- `lhf_queue.tsv`: 39 LHF-grade gap_aware models (LTR 33, LINE 3, TIR 2, RC 1).
+- `lhf_queue20.tsv`: LTR 14, LINE 3, TIR 2, RC 1. One model is new in the head: `c00759_gap_aware_single` (LINE/L1, 5,625 bp, rank 18). `c01036_gap_aware_single` left it.
+- Old top 20: the same 14 are in the new head; old rank 12 (cluster 1089 → 993) is still at uncapped rank 17. Ranks inside the head moved (see `top20_old_vs_new.tsv`).
+- Non-autonomous pool for decision 4 (gap_aware): tier E 2 (SINE), tier F 150 (LTR 48, TIR 39, Unknown 28, LINE 18, RC 11, PLE 4, DIRS 2).
+- RM2 baseline, new tier A clusters: 42 clusters, 67 RM2 consensi scored, 38 in tier A (37 past the strength cut), 36 clusters with at least one RM2 member in tier A, 6 with none (958, 959, 979, 997, 1002, 1057). Length ratio median 0.885, min 0.552, max 1.109; 7 within ±2%, 27 shorter, 1 longer.
+
+### Finding: the domain count depends on how many consensi are scanned together [V]
+
+Two models that were already in the queue changed rank without being rebuilt (`packet.json` of cluster 1063 dates from 12:55, before the second batch). `c01053_gap_aware_single` and `c01063_gap_aware_single` went from 6 core domains to 5: both lost `rve_3`.
+
+Cause: `lhfseeds/domains.py` calls `bathsearch -E 1e-5`, and BATH computes E-values from the size of the sequence file it searches. `all_consensi.fa` grew from 0.57 Mb (96 models) to 0.91 Mb (422 models). The `rve_3` hits of these elements score 24.6 to 32.6 bits with E-values between 2e-8 and 6e-6 in the larger file (`lhf/domains.tbl`), so the weakest crossed the 1e-5 line.
+
+Consequence: `n_core`, and so the queue rank, is not stable across batch sizes. The August numbers were computed on 0.50 Mb. `bathsearch` has `-Z <x>` (database size in Mb for E-value calculation) and `-T <x>` (bit-score threshold); either would remove the dependence. Not changed: it alters the gate, and Clément decides.
