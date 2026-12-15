@@ -130,3 +130,23 @@ def test_nonautonomous_call_applies_the_four_rules():
     weak = st.nonautonomous_call(base | dict(tir_len=20, tsd_frac_pass=0.3,
                                              tsd_frac_swapped=0.2))
     assert not weak["struct_tsd"] and weak["struct_score"] == 3
+
+
+def test_tsd_motif_needs_agreement_and_enough_copies():
+    assert st.tsd_motif(["TTAA"] * 6) == "TTAA"
+    assert st.tsd_motif(["TTAA"] * 4) == ""                       # too few copies
+    assert st.tsd_motif(["TTAA", "TTAC", "TTAG", "TTAT", "TTAA", "TTAC"]) == "TTAN"
+    assert st.tsd_motif([rnd(8, i) for i in range(30)]) == ""     # no shared motif
+
+
+@needs_blast
+def test_diverged_ltr_pair_fails_the_strict_rule_and_is_still_reported():
+    ltr = rnd(400, 30)
+    r = random.Random(31)
+    # 4 bases of every 16 changed: the arms are 75% identical, in runs blastn can seed
+    other = "".join(b if i % 16 > 3 else {"A": "C", "C": "G", "G": "T", "T": "A"}[b]
+                    for i, b in enumerate(ltr))
+    t = st.terminal_repeats(ltr + rnd(3000, 32) + other)
+    assert t["ltr_len_5p"] == 0
+    assert t["direct_pair_len"] > 100 and t["direct_pair_identity"] < 80
+    assert t["direct_pair_offset_5p"] < 60 and t["direct_pair_offset_3p"] < 60

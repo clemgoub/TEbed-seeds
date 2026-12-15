@@ -79,10 +79,26 @@ def main(argv=None):
                 "tsd_frac_swapped", "tsd_modal_len", "tsd_frac_modal",
                 "tsd_similarity", "tsd_example", "ta_flank_frac", "ltr_len_5p",
                 "ltr_len_3p", "ltr_identity", "tir_len", "tir_identity",
+                "tsd_motif", "direct_pair_len", "direct_pair_identity",
+                "direct_pair_offset_5p", "direct_pair_offset_3p",
+                "inverted_pair_len", "inverted_pair_identity",
+                "inverted_pair_offset_5p", "inverted_pair_offset_3p",
                 "tail_n_3p", "tail_a_3p_frac", "tail_t_5p_frac", "cons_tail_len",
                 "sine_pattern", "reach_5p_frac", "reach_3p_frac", "trunc_5p_frac",
                 "simple_flank_frac"]
         q = q.merge(pd.read_csv(struct_file, sep="\t")[keep], on="sid", how="left")
+    orient_file = work / "lhf" / "orientation.tsv"
+    q["orientation_note"] = ""
+    if orient_file.exists():
+        o = pd.read_csv(orient_file, sep="\t", dtype=str).fillna("")
+        o = o[o.engine == "refiner"].set_index("sid")
+        q["orientation_note"] = [
+            "" if s not in o.index else
+            "no domain hit: strand not checked" if o.loc[s, "strand"] == "" else
+            ("reverse-complemented to the coding strand" if o.loc[s, "status"] == "flipped"
+             else "on the coding strand")
+            + ("" if o.loc[s, "basis"] == "all domains" else f" ({o.loc[s, 'basis']})")
+            for s in q.sid]
     runs_file = work / "teaid" / "teaid_runs.tsv"
     runs = (pd.read_csv(runs_file, sep="\t", dtype=str).fillna("")
             if runs_file.exists() else pd.DataFrame(
@@ -117,16 +133,31 @@ def main(argv=None):
                             f"{r.ltr_identity:.0f}% id")
             if r.tir_len > 0:
                 bits.append(f"TIR {int(r.tir_len)} bp, {r.tir_identity:.0f}% id")
+            if r.ltr_len_5p == 0 and r.direct_pair_len > 0:
+                bits.append(
+                    f"direct pair {int(r.direct_pair_len)} bp, "
+                    f"{r.direct_pair_identity:.0f}% id, {int(r.direct_pair_offset_5p)} "
+                    f"and {int(r.direct_pair_offset_3p)} bp from the ends "
+                    f"(fails the strict LTR rule)")
+            if r.tir_len == 0 and r.inverted_pair_len > 0:
+                bits.append(
+                    f"inverted pair {int(r.inverted_pair_len)} bp, "
+                    f"{r.inverted_pair_identity:.0f}% id, {int(r.inverted_pair_offset_5p)} "
+                    f"and {int(r.inverted_pair_offset_3p)} bp from the ends")
             if not bits:
-                bits.append("no terminal repeat found")
+                bits.append("no terminal repeat pair found")
             if r.tsd_n_tested > 0:
                 tsd = (f"TSD: {int(r.tsd_n_pass)} of {int(r.tsd_n_tested)} copies pass "
                        f"(swapped control {100 * r.tsd_frac_swapped:.0f}%)"
                        if pd.notna(r.tsd_frac_swapped) else
                        f"TSD: {int(r.tsd_n_pass)} of {int(r.tsd_n_tested)} copies pass")
                 if r.tsd_n_pass > 0:
-                    tsd += (f"; modal {int(r.tsd_modal_len)} bp in "
+                    tsd += (f"; length {int(r.tsd_modal_len)} bp in "
                             f"{100 * r.tsd_frac_modal:.0f}% of them")
+                    motif = r.tsd_motif if isinstance(r.tsd_motif, str) else ""
+                    tsd += f"; motif {motif}" if motif else "; no shared motif"
+                if pd.notna(r.ta_flank_frac) and r.ta_flank_frac >= 0.3:
+                    tsd += f"; TA on both sides in {100 * r.ta_flank_frac:.0f}% of copies"
                 bits.append(tsd)
             else:
                 bits.append("TSD: no copy with both ends usable")
@@ -139,7 +170,9 @@ def main(argv=None):
             f"<tr><td class='num'>{r.queue_rank}</td><td class='num'>{r.cluster}</td>"
             f"<td>{esc(r.tp)}<br><span class='small'>{esc(r.model)}</span>"
             + (f"<br><span class='small'>{esc(r.set_note)}</span>"
-               if getattr(r, "set_note", "") and pd.notna(r.set_note) else "") + "</td>"
+               if getattr(r, "set_note", "") and pd.notna(r.set_note) else "")
+            + (f"<br><span class='small'>{esc(r.orientation_note)}</span>"
+               if r.orientation_note else "") + "</td>"
             f"<td class='num'>{r.bp:,}</td><td class='num'>{r.aln_rows}</td>"
             f"<td class='num'>{r.n_full}</td>"
             f"<td>{r.n_core}<br><span class='small'>{esc(r.core_domains).replace(';', ' ')}"

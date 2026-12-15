@@ -140,6 +140,29 @@ def _jaccard_2mers(a: str, b: str) -> float:
     return len(ka & kb) / len(ka | kb) if ka | kb else 0.0
 
 
+MOTIF_MIN_COPIES = 5      # TSD strings needed before a motif is reported
+MOTIF_MIN_SHARE = 0.7     # share of strings that must agree at a position
+
+
+def tsd_motif(strings: list[str]) -> str:
+    """Consensus of TSD strings of one length, or '' when there is none.
+
+    A position is written as its base when MOTIF_MIN_SHARE of the strings
+    agree on it, and as N otherwise. The motif is returned only when at least
+    MOTIF_MIN_COPIES strings are given and at least half the positions are a
+    base. Most elements duplicate whatever sequence they land in and have no
+    motif; some DNA transposons insert at a fixed site, such as TTAA for
+    piggyBac or TA for Tc1/Mariner.
+    """
+    if len(strings) < MOTIF_MIN_COPIES:
+        return ""
+    motif = ""
+    for column in zip(*strings):
+        base, k = Counter(column).most_common(1)[0]
+        motif += base if k / len(column) >= MOTIF_MIN_SHARE else "N"
+    return motif if sum(b != "N" for b in motif) * 2 >= len(motif) else ""
+
+
 def family_tsd(copies: list[tuple[str, str, str]], win: int = WIN) -> dict:
     """TSD evidence for a family, from (left flank, element, right flank) triples.
 
@@ -158,6 +181,9 @@ def family_tsd(copies: list[tuple[str, str, str]], win: int = WIN) -> dict:
     element than a TSD. TEtrimmer drops a location above 0.3; here the value
     is reported.
 
+    `tsd_motif` is the consensus of the passing TSD strings at the modal
+    length, when they share one (see `tsd_motif`).
+
     `ta_flank_frac` is the share of copies with TA on both sides of the
     element. The search above starts at 4 bp and cannot see the 2 bp TSD of
     Tc1/Mariner (TA, as in TIR-Learner's table, Su et al. 2019).
@@ -166,7 +192,7 @@ def family_tsd(copies: list[tuple[str, str, str]], win: int = WIN) -> dict:
     n = len(calls)
     out = dict(tsd_n_tested=n, tsd_n_pass=0, tsd_frac_pass=np.nan, tsd_modal_len=0,
                tsd_frac_modal=np.nan, tsd_frac_swapped=np.nan, tsd_similarity=np.nan,
-               ta_flank_frac=np.nan, tsd_example="")
+               ta_flank_frac=np.nan, tsd_example="", tsd_motif="")
     if not n:
         return out
     passed = [c for c in calls if c["tsd_pass"]]
@@ -180,8 +206,9 @@ def family_tsd(copies: list[tuple[str, str, str]], win: int = WIN) -> dict:
         if len(strings) > 1:
             out["tsd_similarity"] = round(float(np.mean(
                 [_jaccard_2mers(a, b) for a, b in combinations(strings, 2)])), 3)
-        out["tsd_example"] = next((c["tsd_5p"] for c in passed
-                                   if c["tsd_len"] == length), "")
+        modal = [c["tsd_5p"] for c in passed if c["tsd_len"] == length]
+        out["tsd_example"] = modal[0] if modal else ""
+        out["tsd_motif"] = tsd_motif(modal)
     if n > 1:
         swapped = [tsd_for_copy(copies[i][0], copies[i][1], copies[(i + 1) % n][2], win)
                    for i in range(n)]
@@ -315,6 +342,35 @@ def _blast_self(seq: str, blastn: str, task: str, word: int, strand: str,
             for f in (ln.split("\t") for ln in r.stdout.splitlines() if ln.strip())]
 
 
+PAIR_MIN_SPAN = 0.5       # a candidate pair must bracket this share of the consensus
+
+
+def _bracketing_pair(hits, n: int, kind: str) -> dict:
+    """Best repeat pair whose two arms bracket most of the consensus.
+
+    The test of TE-Aid's `analysis.terminal_repeats` (Goubert et al. 2022; v2):
+    the arms do not overlap and the region from the start of the first to the
+    end of the second covers at least PAIR_MIN_SPAN of the consensus. It sets
+    no floor on identity and does not ask the arms to touch the ends, so it
+    reports pairs that the stricter LTR and TIR rules below reject, with the
+    numbers that show why: arm length, identity and the distance of each arm
+    from its end. The pair with the highest length x identity is returned.
+    """
+    best = None
+    for qs, qe, ss, se, pid, alen in hits:
+        if qs > ss:
+            qs, qe, ss, se = ss, se, qs, qe
+        if qe >= ss or (se - qs + 1) < PAIR_MIN_SPAN * n:
+            continue
+        if best is None or alen * pid > best[5] * best[4]:
+            best = (qs, qe, ss, se, pid, alen)
+    if best is None:
+        return {f"{kind}_pair_len": 0, f"{kind}_pair_identity": np.nan,
+                f"{kind}_pair_offset_5p": np.nan, f"{kind}_pair_offset_3p": np.nan}
+    return {f"{kind}_pair_len": best[5], f"{kind}_pair_identity": best[4],
+            f"{kind}_pair_offset_5p": best[0] - 1, f"{kind}_pair_offset_3p": n - best[3]}
+
+
 def terminal_repeats(consensus: str, blastn: str = "blastn") -> dict:
     """Long terminal repeats and terminal inverted repeats of a consensus.
 
@@ -331,13 +387,24 @@ def terminal_repeats(consensus: str, blastn: str = "blastn") -> dict:
     alignment of the first and last 400 bp may start up to TIR_END_TOL bp in,
     because a rebuilt consensus does not always end on the exact base. That
     tolerance is this pipeline's and has not been calibrated.
+
+    Both rules are strict, and a real LTR pair can fail them: on the first
+    curation set, three rebuilt Gypsy consensi had LTR arms 65 to 80%
+    identical to each other, under the 80% floor. So the best direct pair and
+    the best inverted pair under TE-Aid's looser test are reported as well
+    (`direct_pair_*`, `inverted_pair_*`), for the curator to judge.
     """
     n = len(consensus)
     out = dict(ltr_len_5p=0, ltr_len_3p=0, ltr_identity=np.nan,
                tir_len=0, tir_identity=np.nan, tir_offset_5p=np.nan, tir_offset_3p=np.nan)
     tol = 0.05 * n + 50
     best = None
-    for qs, qe, ss, se, pid, alen in _blast_self(consensus, blastn, "blastn", 11, "plus"):
+    direct = _blast_self(consensus, blastn, "blastn", 11, "plus")
+    out.update(_bracketing_pair(direct, n, "direct"))
+    inverted = [(qs, qe, min(ss, se), max(ss, se), pid, alen) for qs, qe, ss, se, pid, alen
+                in _blast_self(consensus, blastn, "blastn", 11, "minus")]
+    out.update(_bracketing_pair(inverted, n, "inverted"))
+    for qs, qe, ss, se, pid, alen in direct:
         if ss <= qe or qs > tol or se < n - tol or alen < LTR_MIN_LEN or pid < LTR_MIN_ID:
             continue
         if best is None or alen * pid > best[5] * best[4]:
