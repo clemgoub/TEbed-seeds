@@ -10,7 +10,8 @@ Reads the queue, `lhf/dfam_hits.tsv` (tools/dfam_hits.py) and
   curation_queue.tsv      the queue with the Dfam columns and the tool list
   curation_index.html     one row per packet, linking the TE-Aid sheets
   curation_decisions.tsv  one row per packet with empty columns for the
-                          curator; never overwritten once it exists
+                          curator. A rebuild keeps every existing row as it
+                          is and appends rows for packets that are new
 
 The page is static: it links sheets and shows the table, and has no editor.
 """
@@ -136,7 +137,9 @@ def main(argv=None):
             struct = "<br>".join(f'<span class="small">{esc(b)}</span>' for b in bits)
         body.append(
             f"<tr><td class='num'>{r.queue_rank}</td><td class='num'>{r.cluster}</td>"
-            f"<td>{esc(r.tp)}<br><span class='small'>{esc(r.model)}</span></td>"
+            f"<td>{esc(r.tp)}<br><span class='small'>{esc(r.model)}</span>"
+            + (f"<br><span class='small'>{esc(r.set_note)}</span>"
+               if getattr(r, "set_note", "") and pd.notna(r.set_note) else "") + "</td>"
             f"<td class='num'>{r.bp:,}</td><td class='num'>{r.aln_rows}</td>"
             f"<td class='num'>{r.n_full}</td>"
             f"<td>{r.n_core}<br><span class='small'>{esc(r.core_domains).replace(';', ' ')}"
@@ -166,12 +169,16 @@ against {esc(lib)}; it is shown for information and filters nothing. Record verd
     (work / "curation_index.html").write_text(page)
 
     dec = work / "curation_decisions.tsv"
+    d = q[["queue_rank", "cluster", "sid", "tp", "bp"]].copy()
+    for c in DECISION_COLS:
+        d[c] = ""
     if dec.exists():
-        print(f"kept existing {dec}")
+        old = pd.read_csv(dec, sep="\t", dtype=str, keep_default_na=False)
+        new = d[~d.sid.isin(old.sid)].astype(str)
+        if len(new):
+            pd.concat([old, new], ignore_index=True).to_csv(dec, sep="\t", index=False)
+        print(f"kept the {len(old)} rows of {dec}, appended {len(new)}")
     else:
-        d = q[["queue_rank", "cluster", "sid", "tp", "bp"]].copy()
-        for c in DECISION_COLS:
-            d[c] = ""
         d.to_csv(dec, sep="\t", index=False)
         print(f"wrote {dec}")
     print(f"wrote {work / 'curation_index.html'} and {work / 'curation_queue.tsv'}")

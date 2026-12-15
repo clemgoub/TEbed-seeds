@@ -217,3 +217,26 @@ Deviations from the accepted selections, and limits [V unless marked]:
 - Models with no usable copy for TSD include queue ranks 6 and 16.
 
 Third batch (518 candidates) still running at the time of writing.
+
+## Update: all 728 candidates built; final tables [V]
+
+Third batch: 518 clusters, stage 1 in 12 min, stage 2 in 3 h 17 min, 1 lint error in 1,036 packets, 0 tracebacks (`logs/stage{1,2}_remaining.log`). All 728 no-REPET candidates now have packets. **These numbers replace every earlier count in this handout.**
+
+- `lhf/lhf_tiers.tsv`: 1,458 models from 728 clusters. All modes: A 166, B 42, C 69, D 71, E 9, F 1,101. gap_aware (729 models): A 83, B 21, C 35, D 36, E 4, F 550.
+- `lhf/lhf_queue.tsv`: **78** LHF-grade gap_aware models (LTR 62, LINE 12, RC 2, TIR 2). It was 39 on the August-descended clusters: the 518 clusters not built in August hold as many LHF-grade models as the 210 that were.
+- No model built earlier changed `n_core` or tier when 1,036 consensi were added to the BATH scan (the `-Z` fix holds).
+- `lhf/lhf_queue20.tsv` (60% cap): LTR 12, LINE 7, RC 1. 12 packets entered and 12 left, among them both TIR models (TcMar cluster 900, PiggyBac cluster 499), which the cap's "first 8 of the other orders" no longer reaches because LINE models with 3 core domains outrank them.
+- Of the August top 20, 8 are in the new top 20 and 16 are still LHF-grade (`lhf/top20_old_vs_new.tsv`).
+
+Curation set, so that packets under curation do not disappear: `lhf/curation_set.tsv` = the new top 20 (ranks 1-20, 12 marked "new in the top 20") followed by the 12 that left (ranks 21-32, marked). `curation_index.html` shows these 32. `curation_decisions.tsv` had no entry yet; its 20 rows were kept and 12 appended (`tools/build_curation_index.py` now appends, never rewrites). TE-Aid: 32 seed sheets, 127 of 132 member sheets (5 pantera members absent from the pantera library). `lhf/dfam_hits.tsv`: all 78 queue consensi, none without a hit.
+
+Structural evidence on the 729 gap_aware models (`lhf/structure.tsv`, `lhf/nonautonomous_queue.tsv`):
+
+- At least 5 copies usable for TSD: 504 models; none: 158.
+- Tier A with at least 5: 37 of 83; median pass rate 0.80, median swapped control 0.10.
+- LTR found on 71 models, TIR on 126, tRNA-SINE pattern on 32.
+- Non-autonomous queue: 554 models (tiers E, F). Fit: MITE 110, SINE 8, TRIM 2, LARD 1, none 433. Score 4: 11; 3: 151; 2: 389; 1: 3. TSD support: 52.
+
+RM2 baseline on the 86 tier A clusters (`rm2_baseline/norepet/`): 85 have an RM2 member; 129 RM2 consensi scored, 71 in tier A (69 past the strength cut); 68 clusters with at least one RM2 member in tier A. Length ratio of the longest tier A RM2 consensus to the LHF seed: median 0.885; 12 within ±2%, 52 shorter, 3 longer.
+
+Open: whether the 20-packet head should keep the 60% cap as is now that LINE models fill the non-LTR slots; `min_tools_per_mode`; task 6.
