@@ -85,3 +85,14 @@ tp_map: config/tp_map.tsv
 stk_bin: vendor/dfam-curator/target/release/stk
 
 tp_scheme_version: null
+
+# stage 2, last step -- put each seed on its coding strand (lhfseeds/orient.py).
+# Tests, in order: protein domains (BATH), an A tail at the 3' end of the
+# copies, the strand of the best known-TE hit. The last one runs TE-Aid's
+# search and is skipped when known_te_python is not set.
+orient:
+  enabled: true
+  bath_bin: ~/Documents/BATH/opt/bin/bathsearch
+  profiles: ~/Documents/TE-Aid/dev-data/protein-cache/07532cf00f976128/pfam.bhmm
+  known_te_python: ~/Documents/TE-Aid/.venv-teaid/bin/python
+  cpu: 8

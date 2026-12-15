@@ -61,3 +61,42 @@ def test_reverse_stockholm_flips_rows_ids_and_reference_line():
 def test_flip_id_needs_a_strand_suffix():
     with pytest.raises(ValueError):
         orient.flip_id("asm:chr1:1-5")
+
+
+def test_cascade_takes_the_first_test_that_decides():
+    none = dict(strand="", basis="no domain hit", plus_share=float("nan"))
+    tail = dict(strand="-", basis="T tail at the 5' end of 80% of 10 rows")
+    known = dict(strand="+", family="L2-1_DR", score=900.0)
+    assert orient.cascade(dict(strand="+", basis="all domains", plus_share=1.0),
+                          tail, known)["step"] == "domains"
+    c = orient.cascade(none, tail, known)
+    assert (c["strand"], c["step"]) == ("-", "tail")
+    c = orient.cascade(none, dict(strand="", basis="x"), known)
+    assert (c["strand"], c["step"]) == ("+", "known TE") and "L2-1_DR" in c["basis"]
+    c = orient.cascade(none, dict(strand="", basis="x"), dict(strand="", family="", score=0))
+    assert c["strand"] == "" and c["basis"] == "no domain hit; no tail; no known-TE hit"
+    assert "known TE not tested" in orient.cascade(none, None, None)["basis"]
+
+
+def test_decide_tail_needs_rows_share_and_a_clear_majority():
+    ev = dict(rows_3p=10, a_tail_share=0.6, rows_5p=10, t_tail_share=0.1)
+    assert orient.decide_tail(ev)["strand"] == "+"
+    assert orient.decide_tail(dict(ev, rows_3p=4))["strand"] == ""            # too few rows
+    assert orient.decide_tail(dict(ev, a_tail_share=0.2))["strand"] == ""     # too rare
+    assert orient.decide_tail(dict(ev, t_tail_share=0.4))["strand"] == ""     # both ends
+    assert orient.decide_tail(dict(rows_3p=10, a_tail_share=0.0, rows_5p=8,
+                                   t_tail_share=0.5))["strand"] == "-"
+
+
+def test_row_span_reads_a_smitten_identifier():
+    assert orient.row_span("GCA_1.1:OX637595.1:101-250_-") == ("OX637595.1", 100, 250, "-")
+
+
+def test_same_strand_compares_k_mers():
+    import random
+    r = random.Random(5)
+    a = "".join(r.choice("ACGT") for _ in range(400))
+    from lhfseeds.fasta import revcomp
+    assert orient._same_strand(a, a[20:380]) is True
+    assert orient._same_strand(a, revcomp(a[20:380])) is False
+    assert orient._same_strand(a, "ACGT") is None

@@ -15,7 +15,7 @@ and what to do next: `RESUME.md`.
 |---|---|---|
 | 0 | `run_stage0` | eligibility → equivalence graph → strict/lenient linkage → cluster gates → candidates |
 | 1 | `run_stage1` | gap-aware vs merge-always copy building, consensus-length inheritance |
-| 2 | `run_stage2` | locus dedup → sampling → sequence extraction → MSA → consensus → Stockholm seed → `stk lint` |
+| 2 | `run_stage2` | locus dedup → sampling → sequence extraction → MSA → consensus → Stockholm seed → `stk lint` → orientation |
 | 3–4 | `tools/` (see below) | LHF queue, structural evidence, TE-Aid sheets, curation index |
 
 Stage 2 emits one seed packet per (cluster × merge mode), each carrying
@@ -49,6 +49,8 @@ Set `assembly_fasta` in `config/pipeline.yaml`; stage 2 needs it. `runs/`,
 | `tools/dfam_hits.py` | best known-TE hit per queue consensus, through TE-Aid's search |
 | `tools/run_teaid_queue.py` | TE-Aid sheets for the queue's seeds and member consensi |
 | `tools/build_curation_index.py` | static index page and an empty `curation_decisions.tsv` |
+| `tools/orient_packets.py` | put seeds built earlier on their coding strand (stage 2 does it for new ones) |
+| `tools/curation_server.py` | local page to curate: packet list, TE-Aid sheets, accept or reject, comment; writes `curation_decisions.tsv` |
 
 ## Credits
 

@@ -713,6 +713,20 @@ def main(argv=None):
         print("\n" + cmp[cols].to_string(index=False), file=sys.stderr)
     fa.close()
 
+    # Last step: put each seed built in this run on its coding strand. It runs
+    # after the tables above so that they describe the seeds as the aligner
+    # wrote them; packet.json records what the orientation step then did.
+    if (cfg.get("orient") or {}).get("enabled") and packets:
+        from . import orient
+        done = orient.orient_packets(
+            work, cfg, cluster_ids=sorted({p["cluster_id"] for p in packets}),
+            tag=f" shard {args.shard}" if args.shard else "",
+            log=lambda m: print(m, file=sys.stderr))
+        if len(done):
+            flipped = int((done.status == "flipped").sum())
+            print(f"[stage2] orientation: {len(done)} seeds looked at, "
+                  f"{flipped} reverse-complemented", file=sys.stderr)
+
 
 if __name__ == "__main__":
     main()
