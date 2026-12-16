@@ -177,6 +177,16 @@ def packet_json(work: Path, q: pd.DataFrame) -> list[dict]:
     if src_file.exists():
         s = pd.read_csv(src_file, sep="\t", dtype=str).fillna("")
         src = {(r.tool, r.name): r for r in s.itertuples()}
+    lib_file = work / "lhf" / "library_vs_annotation.tsv"
+    lib_bad = set()
+    if lib_file.exists():
+        lv = pd.read_csv(lib_file, sep="\t")
+        lib_bad = {(r.tool, r.name) for r in lv.itertuples() if not r.library_ok}
+    sel_file = work / "lhf" / "candidate_selection.tsv"
+    proposals = {}
+    if sel_file.exists():
+        sv = pd.read_csv(sel_file, sep="\t", keep_default_na=False, na_values=[""])
+        proposals = {r.sid: r for r in sv.itertuples()}
     out = []
     for r in q.itertuples():
         g = lambda k, d=None: getattr(r, k, d)                      # noqa: E731
@@ -222,8 +232,18 @@ def packet_json(work: Path, q: pd.DataFrame) -> list[dict]:
             members=[dict(tool=m.tool, name=m.name, sheet=m.sheet, note=m.note,
                           strand=getattr(src.get((m.tool, m.name)), "strand", ""),
                           flipped=getattr(src.get((m.tool, m.name)), "flipped", "") == "True",
-                          basis=getattr(src.get((m.tool, m.name)), "basis", ""))
+                          basis=getattr(src.get((m.tool, m.name)), "basis", ""),
+                          library_mismatch=(m.tool, m.name) in lib_bad)
                      for m in mine[mine.kind == "member"].itertuples()],
+            proposal=None if r.sid not in proposals or not isinstance(
+                proposals[r.sid].proposed, str) else dict(
+                proposed=proposals[r.sid].proposed,
+                runner_up=proposals[r.sid].runner_up
+                if isinstance(proposals[r.sid].runner_up, str) else "",
+                div=_num(proposals[r.sid].proposed_div, 2),
+                orf=_num(proposals[r.sid].proposed_longest_orf_aa),
+                seed_div=_num(proposals[r.sid].seed_div, 2),
+                seed_orf=_num(proposals[r.sid].seed_longest_orf_aa)),
             decision={c: d.get(c, "") for c in EDITABLE + ["minutes"]}))
     return out
 
@@ -465,7 +485,10 @@ function select(sid) {
     `${p.aln_rows} alignment rows · ${p.n_full} full-length loci · tools: ${p.tools}`,
     `${p.n_core} core domains: ${p.core_domains}`,
     d ? `Best known-TE hit: ${d.family} (${d.cls}), ${d.identity}% id, best hit covers ${pct(d.cov_best)}, family covers ${pct(d.cov_family)}` : "Best known-TE hit: none",
-    p.orientation, ...structureLines(p.structure)].filter(Boolean);
+    p.orientation, ...structureLines(p.structure),
+    p.proposal ? `Proposed by the scores: ${p.proposal.proposed}` +
+      (p.proposal.runner_up ? `, then ${p.proposal.runner_up}` : "") +
+      ` · copies diverge ${p.proposal.div}% from it (${p.proposal.seed_div}% from the seed) · longest ORF ${p.proposal.orf} aa (seed ${p.proposal.seed_orf} aa)` : ""].filter(Boolean);
   $("facts").innerHTML = facts.map(f => `<span>${esc(f)}</span>`).join("");
   $("accept").setAttribute("aria-pressed", String(p.decision.verdict === "accept"));
   $("reject").setAttribute("aria-pressed", String(p.decision.verdict === "reject"));
@@ -480,7 +503,7 @@ function select(sid) {
     (p.seed_sheet ? `<button data-src="${esc(p.seed_sheet)}" data-label="the seed sheet">Seed</button>`
                   : `<span class="none">no seed sheet</span>`) +
     p.members.map(m => m.sheet
-      ? `<button data-src="${esc(m.sheet)}" data-label="${esc(m.tool)} ${esc(m.name)}" title="${esc(m.flipped ? "reverse-complemented to the coding strand: " + m.basis : m.strand ? "on the coding strand: " + m.basis : "strand not decided: " + m.basis)}">${esc(m.tool)} ${esc(m.name)}${m.flipped ? " (flipped)" : m.strand ? "" : " (strand unknown)"}</button>`
+      ? `<button data-src="${esc(m.sheet)}" data-label="${esc(m.tool)} ${esc(m.name)}" title="${esc(m.flipped ? "reverse-complemented to the coding strand: " + m.basis : m.strand ? "on the coding strand: " + m.basis : "strand not decided: " + m.basis)}">${esc(m.tool)} ${esc(m.name)}${m.flipped ? " (flipped)" : m.strand ? "" : " (strand unknown)"}${m.library_mismatch ? " ⚠ library entry does not match these copies" : ""}</button>`
       : `<span class="none">${esc(m.tool)} ${esc(m.name)}: ${esc(m.note)}</span>`).join("") +
     `<a target="_blank" rel="noopener" href="#"></a>`;
   show(p.seed_sheet, "the seed sheet");

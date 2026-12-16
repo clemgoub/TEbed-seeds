@@ -301,3 +301,25 @@ Against the curator, on the 44 accepted packets with a named source (5.0 candida
 Seeds by outcome (medians of the seed's own measures): accepted as seed (18): divergence 1.78%, longest ORF 1,313 aa, 10 copies end to end; accepted with a tool's consensus (27): 4.92%, 871 aa, 4; rejected (33): 5.11%, 826 aa, 3. Seed divergence ≤ 3%: 31 packets, seed accepted in 14; above 3%: 46 packets, seed accepted in 4. In the 33 rejected packets, the least divergent candidate of comparable length is the seed in 14, RM2 in 11, fastLTR in 5, EDTA in 3, with a median divergence of 1.55% and a median longest ORF of 1,340 aa.
 
 Caveats [I]: the copies were sampled by stage 2 across tools, and each was annotated against some tool's consensus, so a tool's consensus is partly tested on copies it annotated; the seed was built from exactly these copies. ORF counts here are stop-to-stop on both strands and are higher than TE-Aid's. Pantera consensi cover the copies end to end in a median of 0 copies, which I have not looked into.
+
+## Update 16 Dec (later): library mismatch found; candidate selection [V]
+
+**Warning: the Pantera and EDTA libraries on disk do not match their annotations for many families.** `tools/check_libraries.py` aligns the 5 longest annotated intervals carrying a family's name to the library entry of that name (dc-megablast, E 1e-10), for the 310 member consensi of the queue clusters (`lhf/library_vs_annotation.tsv`):
+
+| Tool | All 5 align | Some align | None align |
+|---|---|---|---|
+| fastLTR (60) | 60 | 0 | 0 |
+| RM2 (116) | 111 | 5 | 0 |
+| Pantera (36) | 10 | 0 | 26 |
+| EDTA (98) | 32 | 29 | 37 |
+
+EDTA's mismatch was known (`HANDOFF_edta_library_mismatch.md`, August: names numbered independently in library and annotation). Pantera's is new: `libs/GCA_951799975.1.fGobNig-pantera-pass.fa` was my choice of library for the Pantera annotation, never confirmed. Example: library `Gypsy_9-fGobNig` (7,439 bp) has no alignment to any of the 69 full-length copies of cluster 1065, where the annotation places it. Consequences: (1) a TE-Aid member sheet for such a family shows the copies of the annotated family (coverage from the BED's consensus coordinates) with the ORFs, dot-plot and protein hits of a different sequence; (2) 6 of the 8 packets accepted with a Pantera source used such an entry (queue ranks 16, 22, 27, 39, 47, 74); (3) Pantera's divergence figures in the step 2 table above are affected: 26 of its 36 candidates had no copy aligned. 48 of the 78 packets have at least one mismatched member. The curation page now flags these members. Pantera is not on GenomeArk (memory note); the right library must come from Clément.
+
+**Selection.** `tools/select_candidates.py` → `lhf/candidate_selection.tsv` and `candidate_scores.annotated.tsv`. Rule: eligible = library entry matches its annotation (the seed always does), at least one copy aligns, length within 0.8 to 1.25 × the seed; then, where the class expects an LTR pair or a TIR and some eligible candidate has it, set aside those without; then lowest sum of two ranks (median divergence of the copies, longest ORF), ties to the lower divergence. Hand-fitted on these 78 packets; untested elsewhere [I].
+
+- The structure step matters: an LTR pair is found on 60 of 60 fastLTR, 32 of 32 Pantera, 56 of 62 seed, 44 of 82 EDTA and 3 of 99 RM2 candidates of LTR-order packets (RepeatModeler's LTR/INT split). Without it the rule picked the curator's source in 24 of 44 accepted packets; with it, 28.
+- Against the curator, on the 38 accepted packets whose named source matches its annotation: the proposal is his source in 28; his source is first or second in 36.
+- Proposals over the 78 packets: LHF seed 32, fastLTR 29, EDTA 10, RM2 4, Pantera 2, none eligible 1.
+- By verdict (medians): accepted packets, proposed candidate 1.45% divergence and 1,366 aa longest ORF (their seed: 3.43%, 1,009 aa); rejected packets, proposed 2.74% and 1,370 aa (their seed: 5.11%, 830 aa). In the 33 rejected packets the proposal is a tool consensus in 22, and has divergence ≤ 3% in 18. In the 19 orientation rejects: fastLTR 9, EDTA 5, seed 4, RM2 1.
+
+The curation page shows the proposal and runner-up with their divergence and longest ORF beside the seed's. 88 tests pass.
