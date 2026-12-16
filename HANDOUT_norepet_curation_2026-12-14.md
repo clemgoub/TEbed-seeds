@@ -251,3 +251,26 @@ Clément keeps the 60% cap for the 20-packet head [D]. He will report per family
 4. **TSD on the dashboard.** New `tsd_motif`: consensus of the passing TSD strings at the modal length (a base where 70% agree, else N; reported with 5 strings or more and half the positions a base). The page shows TSD length, the share of passing copies at that length, the motif or "no shared motif", and the TA share when it is 30% or more. 37 of 729 models have a motif; 1 of the 32 packets (rank 15, LINE/RTE, TCCAT).
 
 The index page also states each packet's orientation. 74 tests pass.
+
+## Update 15 Dec (later): curation page, orientation cascade, orientation in stage 2 [D, V]
+
+Clément asked for three things [D]: a cascade to orient models with no domain (poly-A at the 3' end, then the strand of the Dfam hit, then leave as is); orientation inside stage 2; a curation page with a side panel of all candidates, one click to the TE-Aid sheet, Accept and Reject buttons and a comment cell, all written to the decisions table.
+
+**Curation page.** `tools/curation_server.py` (standard library + pandas; listens on 127.0.0.1 only):
+
+    .venv/bin/python tools/curation_server.py --work-dir runs/norepet/GCA_951799975.1 --port 8765
+
+then `http://127.0.0.1:8765/`. `.claude/launch.json` has the same command as `lhf-curation` for the desktop app's browser pane. Left panel: the 78 LHF-grade models of `lhf/lhf_queue.tsv` in rank order, filters All / Top 20 / Pending, a mark per decided packet. Right: the packet's facts (domains, known-TE hit, orientation, structure, TSD), buttons for the seed sheet and each member sheet, Accept, Reject, curator class, accepted source, rejection reason, comment. Keys j/k, a, r. Each change is written at once to `curation_decisions.tsv` (temporary file, then rename) and appended to `curation_decisions.log.tsv`; `minutes` sums the time a packet was open. The table now has 78 rows in queue order, all empty (the earlier 32-row table had no entry). Tested in the browser pane (accept, reject by key, comment with a tab character, filter) and by 4 unit tests; the test entries were removed afterwards. TE-Aid sheets for the whole queue: 78 seeds, 310 of 319 members (9 pantera members not in the pantera library).
+
+**Orientation cascade** (`lhfseeds/orient.py`, `CASCADE = 2`), applied to all packets (`lhf/orientation.tsv`, 18 min 45 s). Refiner seeds, 1,458 models:
+
+| Test that decided | + (kept) | − (flipped) |
+|---|---|---|
+| Protein domains (first run) | 147 | 102 |
+| A tail at the 3' end of the rows | 81 | 40 |
+| Best known-TE hit (TE-Aid search, Dfam 4.0 curated) | 361 | 126 |
+| Undecided, left as built | 601 | |
+
+MAFFT seeds: 156 by their own domains, 701 follow the Refiner seed of the same packet (strand found by shared 12-mers), 601 undecided. The 4 flipped seeds reported with a lint error are cluster 476 (both modes, both engines), which had the same `missing_required_field` error before the flip. No model changed `n_core`, tier or `lhf_pass`; the queue of 78 is unchanged. Tail rule: A tail on at least 30% of the rows that reach the 3' end, at least 5 such rows, and twice the share of rows with a T tail at the 5' end (mirror for the other strand); thresholds mine, uncalibrated [I]. One check on a known case: the L1 packet of cluster 924, already oriented by its domains, shows an A tail on 13 of 13 rows at the 3' end and none at the 5' end.
+
+**Stage 2.** `orient:` section in `config/pipeline.yaml` and `pipeline.norepet.yaml` (`enabled`, `bath_bin`, `profiles`, optional `known_te_python`, `cpu`). `run_stage2` calls `orient.orient_packets` for the clusters it built, as its last step. End-to-end test: cluster 924 rebuilt into a scratch directory, 4 seeds looked at, 3 reverse-complemented, no lint error or coordinate warning. `tools/orient_packets.py` is now a thin wrapper for packets built earlier. 82 tests pass.
