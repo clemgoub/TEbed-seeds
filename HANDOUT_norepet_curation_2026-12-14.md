@@ -274,3 +274,30 @@ then `http://127.0.0.1:8765/`. `.claude/launch.json` has the same command as `lh
 MAFFT seeds: 156 by their own domains, 701 follow the Refiner seed of the same packet (strand found by shared 12-mers), 601 undecided. The 4 flipped seeds reported with a lint error are cluster 476 (both modes, both engines), which had the same `missing_required_field` error before the flip. No model changed `n_core`, tier or `lhf_pass`; the queue of 78 is unchanged. Tail rule: A tail on at least 30% of the rows that reach the 3' end, at least 5 such rows, and twice the share of rows with a T tail at the 5' end (mirror for the other strand); thresholds mine, uncalibrated [I]. One check on a known case: the L1 packet of cluster 924, already oriented by its domains, shows an A tail on 13 of 13 rows at the 3' end and none at the 5' end.
 
 **Stage 2.** `orient:` section in `config/pipeline.yaml` and `pipeline.norepet.yaml` (`enabled`, `bath_bin`, `profiles`, optional `known_te_python`, `cpu`). `run_stage2` calls `orient.orient_packets` for the clusters it built, as its last step. End-to-end test: cluster 924 rebuilt into a scratch directory, 4 seeds looked at, 3 reverse-complemented, no lint error or coordinate warning. `tools/orient_packets.py` is now a thin wrapper for packets built earlier. 82 tests pass.
+
+## Update 16 Dec: curation results, source orientation, candidate scores [D, V]
+
+**Curation.** Clément curated all 78 queue packets in the curation page (`curation_decisions.tsv`; 135 minutes in total): 45 accept, 33 reject. Accepted source: LHF seed 18, fastLTR 18, Pantera 8, none named 1. Rejections by what the reason mentions: a good source in the wrong orientation 18 (19 mention orientation), ORFs 21, seed too divergent 6, no LTR or TIR 5. By order: LTR 37 accept / 25 reject, LINE 7 / 5, RC 0 / 2, DNA 1 / 1. He keeps the 60% cap for the 20-packet head [D]. His conclusions [D]: the rebuilt seed is often more divergent from the copies than a tool's consensus, especially for LTR elements; fastLTR is often the best LTR source but in reverse orientation; the rebuilt seed has more ORFs than it should and a simple repair may exist; rebuilding needs research (full-length copies first, subfamily structure across tools); TSD is a good indicator and should exist for non-rebuilt sources; RC elements need a full-length copy threshold. He agreed to steps 1 and 2 below.
+
+**Step 1, source orientation.** `tools/orient_sources.py` runs the cascade on every member consensus of the 78 queue clusters and writes oriented copies (nothing edited in place): `sources/<tool>.oriented.fa`, `sources/<tool>.oriented.bed` (BED16 rows of those families, strand swapped and consensus coordinates mirrored for flipped families), `lhf/source_orientation.tsv`. Of 319 members, 310 are in a library; 95 reverse-complemented (fastLTR 34 of 60, EDTA 27 of 98, RM2 18 of 116, Pantera 16 of 36); 62 undecided (EDTA 34, RM2 28). Member sheets redrawn from these files (`tools/run_teaid_queue.py --sources`, 310 of 319); the curation page marks flipped sources. Check: all 19 rejections that mention orientation have their fastLTR or Pantera member among the flipped ones.
+
+**Step 2, candidate scores.** `tools/score_candidates.py` → `lhf/candidate_scores.tsv`: 388 candidates (78 seeds, 116 RM2, 98 EDTA, 60 fastLTR, 36 Pantera) for 78 packets, 14 min 28 s. Same copies for all candidates of a packet: the loci stage 2 sampled as full length (68 packets), or all sampled copies when fewer than 5 are full length (10 packets). Divergence = 100 − length-weighted % identity of dc-megablast alignments of each copy to the candidate (gap columns count), median over copies. ORFs = stop-to-stop, 300 nt or more, both strands.
+
+Seed against each tool's least divergent consensus of comparable length (0.8 to 1.25 × the seed):
+
+| | fastLTR | Pantera | RM2 | EDTA |
+|---|---|---|---|---|
+| Packets compared | 56 | 27 | 52 | 41 |
+| Tool less divergent by > 0.5 point | 33 | 2 | 26 | 23 |
+| Within 0.5 point | 11 | 4 | 14 | 2 |
+| Seed less divergent by > 0.5 point | 12 | 4 | 11 | 13 |
+| Median divergence, tool / seed (%) | 1.87 / 4.64 | 4.44 / 4.04 | 1.11 / 3.22 | 2.55 / 4.37 |
+| Tool's longest ORF longer / seed's longer | 38 / 6 | 20 / 3 | 24 / 12 | 25 / 11 |
+| Median longest ORF, tool / seed (aa) | 1,432 / 933 | 1,546 / 871 | 1,335 / 975 | 1,368 / 888 |
+| Median ORFs ≥ 300 nt, tool / seed | 8 / 11 | 8 / 12 | 7 / 9 | 8 / 12 |
+
+Against the curator, on the 44 accepted packets with a named source (5.0 candidates per packet on average): the least divergent candidate is the curator's in 23; the longest-ORF candidate in 19 (23 before ties are broken by divergence); the sum of the two ranks in 24. The curator's pick is among the top 2 by divergence in 31 of 42 and by longest ORF in 37 of 42. The 26 accepted tool consensi: less divergent than the seed in 16, longer longest ORF in 21; median divergence 1.07% against 5.12% for the seed of the same packets.
+
+Seeds by outcome (medians of the seed's own measures): accepted as seed (18): divergence 1.78%, longest ORF 1,313 aa, 10 copies end to end; accepted with a tool's consensus (27): 4.92%, 871 aa, 4; rejected (33): 5.11%, 826 aa, 3. Seed divergence ≤ 3%: 31 packets, seed accepted in 14; above 3%: 46 packets, seed accepted in 4. In the 33 rejected packets, the least divergent candidate of comparable length is the seed in 14, RM2 in 11, fastLTR in 5, EDTA in 3, with a median divergence of 1.55% and a median longest ORF of 1,340 aa.
+
+Caveats [I]: the copies were sampled by stage 2 across tools, and each was annotated against some tool's consensus, so a tool's consensus is partly tested on copies it annotated; the seed was built from exactly these copies. ORF counts here are stop-to-stop on both strands and are higher than TE-Aid's. Pantera consensi cover the copies end to end in a median of 0 copies, which I have not looked into.

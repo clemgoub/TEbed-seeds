@@ -100,3 +100,23 @@ def test_same_strand_compares_k_mers():
     assert orient._same_strand(a, a[20:380]) is True
     assert orient._same_strand(a, revcomp(a[20:380])) is False
     assert orient._same_strand(a, "ACGT") is None
+
+
+def test_mirror_bed_swaps_strand_and_mirrors_consensus_coordinates():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import orient_sources as osrc
+    rows = pd.DataFrame([
+        ["c", "10", "60", "famA", "0", "+", "0", "1", "0", "0", "0", "LTR", "1", "50", "950", "1"],
+        ["c", "70", "90", "famA", "0", "-", "0", "1", "0", "0", "0", "LTR", "981", "1000", "0", "2"],
+        ["c", "5", "9", "famB", "0", "+", "0", "1", "0", "0", "0", "LTR", "1", "50", "950", "3"],
+        ["c", "5", "9", "famA", "0", "+", "0", "1", "NA", "NA", "NA", "LTR", "NA", "NA", "NA", "4"],
+    ], columns=osrc.BED_COLS)
+    out = osrc.mirror_bed(rows, {"famA"})
+    a = out.iloc[0]
+    assert (a.strand, a.repeat_start, a.repeat_end, a.repeat_left) == ("-", "951", "1000", "0")
+    b = out.iloc[1]
+    assert (b.strand, b.repeat_start, b.repeat_end, b.repeat_left) == ("+", "1", "20", "980")
+    assert out.iloc[2].tolist() == rows.iloc[2].tolist()                 # other family untouched
+    d = out.iloc[3]
+    assert (d.strand, d.repeat_start, d.repeat_end) == ("-", "NA", "NA")  # no coordinates
+    assert osrc.mirror_bed(out, {"famA"}).values.tolist() == rows.values.tolist()

@@ -57,6 +57,9 @@ def main(argv=None):
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--skip-seeds", action="store_true")
     ap.add_argument("--skip-members", action="store_true")
+    ap.add_argument("--sources", default=None,
+                    help="directory written by tools/orient_sources.py; member sheets "
+                         "are then drawn from <tool>.oriented.fa and .oriented.bed")
     args = ap.parse_args(argv)
 
     work = Path(args.work_dir)
@@ -100,6 +103,10 @@ def main(argv=None):
         tdir = out / "members" / tool
         tdir.mkdir(parents=True, exist_ok=True)
         lib = LIBRARIES.get(tool)
+        annot = INPUTS / f"{tool}.bed"
+        if args.sources and (Path(args.sources) / f"{tool}.oriented.fa").exists():
+            lib = str(Path(args.sources) / f"{tool}.oriented.fa")
+            annot = Path(args.sources) / f"{tool}.oriented.bed"
         if lib is None:
             for m in g.itertuples():
                 rows.append(dict(queue_rank=m.queue_rank, cluster=m.cluster,
@@ -111,7 +118,7 @@ def main(argv=None):
         (tdir / "families.txt").write_text("\n".join(wanted) + "\n")
         code = 0
         if wanted and not args.skip_members:
-            code = run([args.teaid, "--annot", str(INPUTS / f"{tool}.bed"),
+            code = run([args.teaid, "--annot", str(annot),
                         "--annot-format", "bed16", "-c", lib,
                         "--families", str(tdir / "families.txt"),
                         "-j", str(args.jobs), "-o", str(tdir)], tdir / "batch.log")

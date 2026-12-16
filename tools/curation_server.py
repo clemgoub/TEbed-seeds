@@ -172,6 +172,11 @@ def packet_json(work: Path, q: pd.DataFrame) -> list[dict]:
             if runs_file.exists() else pd.DataFrame(
                 columns=["cluster", "kind", "tool", "name", "sheet", "note"]))
     decisions = {r["sid"]: r for r in read_decisions(work / "curation_decisions.tsv")}
+    src_file = work / "lhf" / "source_orientation.tsv"
+    src = {}
+    if src_file.exists():
+        s = pd.read_csv(src_file, sep="\t", dtype=str).fillna("")
+        src = {(r.tool, r.name): r for r in s.itertuples()}
     out = []
     for r in q.itertuples():
         g = lambda k, d=None: getattr(r, k, d)                      # noqa: E731
@@ -214,7 +219,10 @@ def packet_json(work: Path, q: pd.DataFrame) -> list[dict]:
                 ta=_num(g("ta_flank_frac"), 3), tail_n=_num(g("tail_n_3p")),
                 tail_a=_num(g("tail_a_3p_frac"), 3), trunc5=_num(g("trunc_5p_frac"), 3)),
             seed_sheet=seed.sheet.iloc[0] if len(seed) and seed.sheet.iloc[0] else "",
-            members=[dict(tool=m.tool, name=m.name, sheet=m.sheet, note=m.note)
+            members=[dict(tool=m.tool, name=m.name, sheet=m.sheet, note=m.note,
+                          strand=getattr(src.get((m.tool, m.name)), "strand", ""),
+                          flipped=getattr(src.get((m.tool, m.name)), "flipped", "") == "True",
+                          basis=getattr(src.get((m.tool, m.name)), "basis", ""))
                      for m in mine[mine.kind == "member"].itertuples()],
             decision={c: d.get(c, "") for c in EDITABLE + ["minutes"]}))
     return out
@@ -472,7 +480,7 @@ function select(sid) {
     (p.seed_sheet ? `<button data-src="${esc(p.seed_sheet)}" data-label="the seed sheet">Seed</button>`
                   : `<span class="none">no seed sheet</span>`) +
     p.members.map(m => m.sheet
-      ? `<button data-src="${esc(m.sheet)}" data-label="${esc(m.tool)} ${esc(m.name)}">${esc(m.tool)} ${esc(m.name)}</button>`
+      ? `<button data-src="${esc(m.sheet)}" data-label="${esc(m.tool)} ${esc(m.name)}" title="${esc(m.flipped ? "reverse-complemented to the coding strand: " + m.basis : m.strand ? "on the coding strand: " + m.basis : "strand not decided: " + m.basis)}">${esc(m.tool)} ${esc(m.name)}${m.flipped ? " (flipped)" : m.strand ? "" : " (strand unknown)"}</button>`
       : `<span class="none">${esc(m.tool)} ${esc(m.name)}: ${esc(m.note)}</span>`).join("") +
     `<a target="_blank" rel="noopener" href="#"></a>`;
   show(p.seed_sheet, "the seed sheet");
