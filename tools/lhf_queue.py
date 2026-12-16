@@ -97,6 +97,11 @@ def main(argv=None):
     ap.add_argument("--profiles", default=str(PFAM))
     ap.add_argument("--top", type=int, default=20)
     ap.add_argument("--cpu", type=int, default=8)
+    ap.add_argument("--mode", default="gap_aware",
+                    choices=["gap_aware", "merge_always"],
+                    help="pooling mode the curator queue is drawn from")
+    ap.add_argument("--max-order-frac", type=float, default=0.6,
+                    help="largest share of the top-N head one order may take")
     args = ap.parse_args(argv)
 
     work = Path(args.work_dir)
@@ -129,6 +134,8 @@ def main(argv=None):
     d["domains"] = d.domains.fillna("")
     d["min_len"] = d.order.map(dom.MIN_LEN)
     d["tier"] = [dom.assign_tier(r) for _, r in d.iterrows()]
+    d["catalytic"] = d.catalytic.eq(True)
+    d["lhf_pass"] = dom.lhf_pass(d)
 
     d.sort_values(["tier", "n_core", "bp"], ascending=[True, False, False]) \
      .to_csv(out / "lhf_tiers.tsv", sep="\t", index=False)
@@ -148,6 +155,12 @@ def main(argv=None):
     show["best_cov"] = show.best_cov.round(2)
     print(show.to_string(index=False) if len(show) else "  (empty)")
     print(f"\n  tier A total: {len(a)}   written to {out}/lhf_tierA_ranked.tsv")
+
+    q = dom.lhf_queue(d, args.mode)
+    q.to_csv(out / "lhf_queue.tsv", sep="\t", index=False)
+    dom.queue_head(q, args.top, args.max_order_frac).to_csv(
+        out / f"lhf_queue{args.top}.tsv", sep="\t", index=False)
+    print(f"  LHF-grade ({args.mode}): {len(q)}   written to {out}/lhf_queue.tsv")
 
 
 if __name__ == "__main__":

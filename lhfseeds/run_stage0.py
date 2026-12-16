@@ -18,6 +18,7 @@ import pandas as pd
 import yaml
 
 from . import stage0, gates
+from .config import drop_excluded
 
 
 def check_contract(repo: Path, tools: list[str]) -> dict:
@@ -54,7 +55,9 @@ def main(argv=None):
     linkage = args.linkage or cfg["linkage"]
 
     manifest = pd.read_csv(repo / "config" / "tools.tsv", sep="\t", comment="#")
-    tools_manifest = manifest.tool_id.tolist()
+    tools_manifest = drop_excluded(manifest.tool_id.tolist(), cfg)
+    if cfg.get("exclude_tools"):
+        print(f"[stage0] excluded by config: {cfg['exclude_tools']}", file=sys.stderr)
     # family clustering is only meaningful for library/TE-scoped tools --
     # tandem finders and maskers have hub-scale footprints that chain everything
     FAMILY_SCOPES = {"general_homology", "structural_te", "ltr_only"}
